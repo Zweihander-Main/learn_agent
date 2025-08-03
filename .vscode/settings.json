@@ -12,7 +12,9 @@
 	},
 	"editor.formatOnSave": true,
 	"cSpell.words": [
+		"amet",
 		"dotenv",
-		"genai"
+		"genai",
+		"morelorem"
 	]
 }
