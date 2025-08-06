@@ -1,6 +1,8 @@
 import os
 import subprocess
 
+from google.genai import types
+
 from config import EXECUTION_TIMEOUT
 
 
@@ -41,3 +43,28 @@ def run_python_file(working_directory: str, file_path: str, args: list[str] = []
     except Exception as e:
         return_string += f"Error: executing Python file: {e}"
     return return_string.strip()
+
+
+schema_run_python_file = types.FunctionDeclaration(
+    name="run_python_file",
+    description="Execute a specified Python file within the working directory and return its output from the interpreter.",
+    parameters=types.Schema(
+        type=types.Type.OBJECT,
+        properties={
+            "file_path": types.Schema(
+                type=types.Type.STRING,
+                description="The relative path to the file to execute from the working directory.",
+            ),
+            "args": types.Schema(
+                type=types.Type.ARRAY,
+                items=types.Schema(
+                    type=types.Type.STRING,
+                    description="Optional list of arguments to pass to the Python file.",
+                ),
+                description="Optional list of arguments to pass to the Python file.",
+                default=[],
+            ),
+        },
+        required=["file_path"],
+    ),
+)

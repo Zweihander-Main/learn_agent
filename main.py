@@ -7,6 +7,9 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
+from call_function import available_functions, call_function
+from config import SYSTEM_PROMPT
+
 _ = load_dotenv()
 api_key = os.environ.get("GEMINI_API_KEY")
 client = genai.Client(api_key=api_key)
@@ -46,8 +49,28 @@ def main():
     res = client.models.generate_content(
         model="gemini-2.0-flash-001",
         contents=messages,
+        config=types.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT, tools=[available_functions]
+        ),
     )
-    print(res.text)
+
+    if not res.function_calls:
+        return print(res.text)
+
+    function_responses = []
+    for fc in res.function_calls:
+        function_call_result = call_function(fc, verbose=isVerbose)
+        if (
+            not function_call_result.parts
+            or not function_call_result.parts[0].function_response
+        ):
+            raise Exception(f"Function {fc.name} returned no response.")
+        if isVerbose:
+            print(f"-> {function_call_result.parts[0].function_response.response}")
+        function_responses.append(function_call_result.parts[0])
+
+    if not function_responses:
+        raise Exception("No function responses received, exiting.")
 
     if isVerbose:
         print(f"User prompt: {user_prompt}")

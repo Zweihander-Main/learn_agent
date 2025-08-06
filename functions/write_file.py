@@ -1,5 +1,7 @@
 import os
 
+from google.genai import types
+
 
 def write_file(working_directory: str, file_path: str, content: str):
     abs_wrk_dir: str = os.path.abspath(working_directory)
@@ -20,3 +22,23 @@ def write_file(working_directory: str, file_path: str, content: str):
         return f'Error: Cannot create file "{tgt_file}": {e}'
 
     return f'Successfully wrote to "{file_path}" ({char_written} characters written)'
+
+
+schema_write_file = types.FunctionDeclaration(
+    name="write_file",
+    description="Write content to a specified file within the working directory, creating the file if it does not exist.",
+    parameters=types.Schema(
+        type=types.Type.OBJECT,
+        properties={
+            "file_path": types.Schema(
+                type=types.Type.STRING,
+                description="The relative path to the file from the working directory.",
+            ),
+            "content": types.Schema(
+                type=types.Type.STRING,
+                description="The content to write to the file.",
+            ),
+        },
+        required=["file_path", "content"],
+    ),
+)
