@@ -9,7 +9,7 @@ from google import genai
 from google.genai import Client, types
 
 from call_function import available_functions, call_function
-from config import MAX_ITERATIONS, SYSTEM_PROMPT
+from config import DEFAULT_MODEL, MAX_ITERATIONS, SYSTEM_PROMPT
 
 
 def get_client():
@@ -33,15 +33,51 @@ def parse_args():
         "-v",
         "--verbose",
         action="store_true",
+        help="Log token usage and other details",
+    )
+    _ = parser.add_argument(
+        "-vv",
+        "--very-verbose",
+        action="store_true",
+        help="Log function call results and other detailed information",
+    )
+    _ = parser.add_argument(
+        "-m",
+        "--model-select",
+        action="store_true",
+        help=f"Select model to use, defaults to {DEFAULT_MODEL}",
     )
     return parser.parse_args()
 
 
+def select_model(client: Client) -> str:
+    models = client.models.list()
+    # Filter to only Gemini models with a name, not including embeddings, image, or audio models
+    models = [
+        m
+        for m in models
+        if m.name
+        and "gemini" in m.name
+        and all(x not in m.name for x in ["embedding", "image", "audio"])
+    ]
+    print("Available models:")
+    for i, model in enumerate(models):
+        print(f"{i + 1}. {model.name}")
+    choice = int(input("Select a model by number: ")) - 1
+    if choice < 0 or choice >= len(models):
+        print(f"Invalid choice, defaulting to {DEFAULT_MODEL}")
+        return DEFAULT_MODEL
+    return models[choice].name or DEFAULT_MODEL
+
+
 def call_model(
-    client: Client, messages: list[types.Content], isVerbose: bool = False
+    model: str,
+    client: Client,
+    messages: list[types.Content],
+    isVeryVerbose: bool = False,
 ) -> tuple[str | None, int, int]:
     res = client.models.generate_content(
-        model="gemini-2.0-flash-001",
+        model=model,
         contents=messages,
         config=types.GenerateContentConfig(
             system_instruction=SYSTEM_PROMPT, tools=[available_functions]
@@ -60,13 +96,13 @@ def call_model(
 
     function_responses: list[types.Part] = []
     for fc in res.function_calls:
-        function_call_result = call_function(fc, verbose=isVerbose)
+        function_call_result = call_function(fc, verbose=isVeryVerbose)
         if (
             not function_call_result.parts
             or not function_call_result.parts[0].function_response
         ):
             raise Exception(f"Function {fc.name} returned no response.")
-        if isVerbose:
+        if isVeryVerbose:
             print(f"-> {function_call_result.parts[0].function_response.response}")
         function_responses.append(function_call_result.parts[0])
 
@@ -86,8 +122,14 @@ def main():
     client = get_client()
 
     args = parse_args()
-    isVerbose = cast(bool, args.verbose)
+    isVerbose = cast(bool, args.verbose) or cast(bool, args.very_verbose)
+    isVeryVerbose = cast(bool, args.very_verbose)
+    selectModel = cast(bool, args.model_select)
     user_prompt = cast(str, args.prompt)
+
+    model: str = DEFAULT_MODEL if not selectModel else select_model(client)
+    if isVerbose:
+        print(f"Using model: {model}")
 
     messages = [
         types.Content(role="user", parts=[types.Part(text=user_prompt)]),
@@ -99,7 +141,7 @@ def main():
     for iterations in range(MAX_ITERATIONS):
         try:
             final_response, prompt_tokens, res_tokens = call_model(
-                client, messages, isVerbose
+                model, client, messages, isVeryVerbose
             )
             total_prompt_tokens += prompt_tokens
             total_res_tokens += res_tokens
