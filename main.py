@@ -1,4 +1,3 @@
-# pyright: reportUnknownMemberType=false, reportOptionalMemberAccess=false
 import argparse
 import logging
 import os
@@ -31,7 +30,8 @@ class TokenCounter:
 
 def get_client():
     """Initialize the Gemini AI client using the API key from environment variables."""
-    _ = load_dotenv()
+    if not load_dotenv():
+        logging.warning("No .env file found, using environment variables directly.")
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise ValueError("GEMINI_API_KEY environment variable is not set.")
@@ -153,7 +153,7 @@ def call_model(
     Returns a tuple of the final response text, prompt token count, and response token count.
     If no final response is generated, returns None for the text.
     """
-    res = client.models.generate_content(
+    res = client.models.generate_content(  # pyright: ignore[reportUnknownMemberType]
         model=model,
         contents=messages,
         config=types.GenerateContentConfig(
@@ -161,8 +161,16 @@ def call_model(
         ),
     )
 
-    prompt_tokens = res.usage_metadata.prompt_token_count or 0
-    res_tokens = res.usage_metadata.candidates_token_count or 0
+    if (
+        not res.usage_metadata
+        or not res.usage_metadata.prompt_token_count
+        or not res.usage_metadata.candidates_token_count
+    ):
+        logging.warning("No usage metadata found in the response, using 0 tokens.")
+        prompt_tokens = res_tokens = 0
+    else:
+        prompt_tokens = res.usage_metadata.prompt_token_count
+        res_tokens = res.usage_metadata.candidates_token_count
 
     if res.candidates:
         for candidate in res.candidates:
