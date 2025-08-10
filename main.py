@@ -78,6 +78,12 @@ def select_model(client: Client) -> str:
         and "gemini" in m.name
         and all(x not in m.name for x in ["embedding", "image", "audio"])
     ]
+
+    if not models:
+        raise RuntimeError(
+            "No Gemini models found. Please check your API key and permissions."
+        )
+
     print("Available models:")
     for i, model in enumerate(models):
         print(f"{i + 1}. {model.name}")
@@ -92,8 +98,8 @@ def handle_function_calls(
     function_calls: list[types.FunctionCall],
 ):
     """
-    Handle function calls returned by the model.
-    This function executes the function calls and appends the responses to the messages.
+    Handle function calls requested by the model.
+    Executes the function calls and appends the responses to the messages.
     Raises an exception if no function responses are received.
     """
     function_responses: list[types.Part] = []
