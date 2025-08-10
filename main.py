@@ -3,7 +3,7 @@ import argparse
 import logging
 import os
 import sys
-from typing import cast
+from typing import NamedTuple, cast
 
 from dotenv import load_dotenv
 from google import genai
@@ -17,6 +17,16 @@ from config import (
     MAX_ITERATIONS,
     SYSTEM_PROMPT,
 )
+
+
+class TokenCounter:
+    def __init__(self):
+        self.prompt: int = 0
+        self.response: int = 0
+
+    def add(self, prompt: int, response: int):
+        self.prompt += prompt
+        self.response += response
 
 
 def get_client():
@@ -124,11 +134,19 @@ def handle_function_calls(
     return function_responses
 
 
+class ModelResponse(NamedTuple):
+    """A named tuple to hold the model response and token counts."""
+
+    text: str | None
+    prompt_tokens: int
+    response_tokens: int
+
+
 def call_model(
     model: str,
     client: Client,
     messages: list[types.Content],
-) -> tuple[str | None, int, int]:
+) -> ModelResponse:
     """
     Call the Gemini AI model with the provided messages and return the response.
     If the model returns function calls, execute them.
@@ -151,7 +169,11 @@ def call_model(
             messages.append(candidate.content) if candidate.content else None
 
     if not res.function_calls:
-        return res.text, prompt_tokens, res_tokens
+        return ModelResponse(
+            text=res.text,
+            prompt_tokens=prompt_tokens,
+            response_tokens=res_tokens,
+        )
 
     function_responses = handle_function_calls(res.function_calls)
 
@@ -161,7 +183,11 @@ def call_model(
             parts=function_responses,
         )
     )
-    return None, prompt_tokens, res_tokens
+    return ModelResponse(
+        text=None,
+        prompt_tokens=prompt_tokens,
+        response_tokens=res_tokens,
+    )
 
 
 def main():
@@ -185,8 +211,7 @@ def main():
     messages = [
         types.Content(role="user", parts=[types.Part(text=user_prompt)]),
     ]
-    total_prompt_tokens = 0
-    total_res_tokens = 0
+    tokens = TokenCounter()
     iterations = 0
 
     for iterations in range(MAX_ITERATIONS):
@@ -194,8 +219,7 @@ def main():
             final_response, prompt_tokens, res_tokens = call_model(
                 model, client, messages
             )
-            total_prompt_tokens += prompt_tokens
-            total_res_tokens += res_tokens
+            tokens.add(prompt_tokens, res_tokens)
             if final_response:
                 print("Final response:")
                 print(final_response)
@@ -211,8 +235,8 @@ def main():
         sys.exit(1)
 
     logging.log(LOG_VER, f"User prompt: {user_prompt}")
-    logging.log(LOG_VER, f"Prompt tokens: {total_prompt_tokens}")
-    logging.log(LOG_VER, f"Response tokens: {total_res_tokens}")
+    logging.log(LOG_VER, f"Prompt tokens: {tokens.prompt}")
+    logging.log(LOG_VER, f"Response tokens: {tokens.response}")
 
 
 if __name__ == "__main__":
