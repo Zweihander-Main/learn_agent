@@ -3,6 +3,8 @@ MAX_CHAR_LIMIT = 10000
 EXECUTION_TIMEOUT = 30  # seconds
 MAX_ITERATIONS = 20
 WORKING_DIRECTORY = "./calculator"
+LOG_VER = 26
+LOG_VVER = 25
 SYSTEM_PROMPT = """
 You are a helpful AI coding agent.
 

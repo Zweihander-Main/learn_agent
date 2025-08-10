@@ -1,5 +1,6 @@
 # pyright: reportUnknownMemberType=false, reportOptionalMemberAccess=false
 import argparse
+import logging
 import os
 import sys
 from typing import cast
@@ -9,10 +10,17 @@ from google import genai
 from google.genai import Client, types
 
 from call_function import available_functions, call_function
-from config import DEFAULT_MODEL, MAX_ITERATIONS, SYSTEM_PROMPT
+from config import (
+    DEFAULT_MODEL,
+    LOG_VER,
+    LOG_VVER,
+    MAX_ITERATIONS,
+    SYSTEM_PROMPT,
+)
 
 
 def get_client():
+    """Initialize the Gemini AI client using the API key from environment variables."""
     _ = load_dotenv()
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
@@ -20,7 +28,16 @@ def get_client():
     return genai.Client(api_key=api_key)
 
 
+def setup_logging(verbosity: int):
+    """Set up logging configuration. Use custom levels to avoid library conflicts."""
+    level = logging.WARNING
+    if verbosity != 0:
+        level = verbosity
+    logging.basicConfig(level=level, format="%(asctime)s|> %(message)s")
+
+
 def parse_args():
+    """Parse command line arguments for the script."""
     parser = argparse.ArgumentParser(
         prog="Learn_Agent",
         description="Interacts with the Gemini AI model",
@@ -51,6 +68,7 @@ def parse_args():
 
 
 def select_model(client: Client) -> str:
+    """Prompt the user to select a model from the available Gemini models."""
     models = client.models.list()
     # Filter to only Gemini models with a name, not including embeddings, image, or audio models
     models = [
@@ -74,8 +92,13 @@ def call_model(
     model: str,
     client: Client,
     messages: list[types.Content],
-    isVeryVerbose: bool = False,
 ) -> tuple[str | None, int, int]:
+    """
+    Call the Gemini AI model with the provided messages and return the response.
+    If the model returns function calls, execute them.
+    Returns a tuple of the final response text, prompt token count, and response token count.
+    If no final response is generated, returns None for the text.
+    """
     res = client.models.generate_content(
         model=model,
         contents=messages,
@@ -96,14 +119,18 @@ def call_model(
 
     function_responses: list[types.Part] = []
     for fc in res.function_calls:
-        function_call_result = call_function(fc, verbose=isVeryVerbose)
+        function_call_result = call_function(
+            fc,
+            verbose=logging.getLogger().isEnabledFor(LOG_VVER),
+        )
         if (
             not function_call_result.parts
             or not function_call_result.parts[0].function_response
         ):
             raise Exception(f"Function {fc.name} returned no response.")
-        if isVeryVerbose:
-            print(f"-> {function_call_result.parts[0].function_response.response}")
+        logging.log(
+            LOG_VVER, f"-> {function_call_result.parts[0].function_response.response}"
+        )
         function_responses.append(function_call_result.parts[0])
 
     if not function_responses:
@@ -122,14 +149,19 @@ def main():
     client = get_client()
 
     args = parse_args()
-    isVerbose = cast(bool, args.verbose) or cast(bool, args.very_verbose)
-    isVeryVerbose = cast(bool, args.very_verbose)
+    verbosity = (
+        LOG_VVER
+        if cast(bool, args.very_verbose)
+        else LOG_VER
+        if cast(bool, args.verbose)
+        else 0
+    )
+    setup_logging(verbosity)
     selectModel = cast(bool, args.model_select)
     user_prompt = cast(str, args.prompt)
 
     model: str = DEFAULT_MODEL if not selectModel else select_model(client)
-    if isVerbose:
-        print(f"Using model: {model}")
+    logging.log(LOG_VER, f"Using model: {model}")
 
     messages = [
         types.Content(role="user", parts=[types.Part(text=user_prompt)]),
@@ -141,7 +173,7 @@ def main():
     for iterations in range(MAX_ITERATIONS):
         try:
             final_response, prompt_tokens, res_tokens = call_model(
-                model, client, messages, isVeryVerbose
+                model, client, messages
             )
             total_prompt_tokens += prompt_tokens
             total_res_tokens += res_tokens
@@ -159,10 +191,9 @@ def main():
         )
         sys.exit(1)
 
-    if isVerbose:
-        print(f"User prompt: {user_prompt}")
-        print(f"Prompt tokens: {total_prompt_tokens}")
-        print(f"Response tokens: {total_res_tokens}")
+    logging.log(LOG_VER, f"User prompt: {user_prompt}")
+    logging.log(LOG_VER, f"Prompt tokens: {total_prompt_tokens}")
+    logging.log(LOG_VER, f"Response tokens: {total_res_tokens}")
 
 
 if __name__ == "__main__":
