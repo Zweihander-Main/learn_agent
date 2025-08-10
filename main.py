@@ -88,6 +88,36 @@ def select_model(client: Client) -> str:
     return models[choice].name or DEFAULT_MODEL
 
 
+def handle_function_calls(
+    function_calls: list[types.FunctionCall],
+):
+    """
+    Handle function calls returned by the model.
+    This function executes the function calls and appends the responses to the messages.
+    Raises an exception if no function responses are received.
+    """
+    function_responses: list[types.Part] = []
+    for fc in function_calls:
+        function_call_result = call_function(
+            fc,
+            verbose=logging.getLogger().isEnabledFor(LOG_VVER),
+        )
+        if (
+            not function_call_result.parts
+            or not function_call_result.parts[0].function_response
+        ):
+            raise Exception(f"Function {fc.name} returned no response.")
+        logging.log(
+            LOG_VVER, f"-> {function_call_result.parts[0].function_response.response}"
+        )
+        function_responses.append(function_call_result.parts[0])
+
+    if not function_responses:
+        raise Exception("No function responses received, exiting.")
+
+    return function_responses
+
+
 def call_model(
     model: str,
     client: Client,
@@ -117,24 +147,7 @@ def call_model(
     if not res.function_calls:
         return res.text, prompt_tokens, res_tokens
 
-    function_responses: list[types.Part] = []
-    for fc in res.function_calls:
-        function_call_result = call_function(
-            fc,
-            verbose=logging.getLogger().isEnabledFor(LOG_VVER),
-        )
-        if (
-            not function_call_result.parts
-            or not function_call_result.parts[0].function_response
-        ):
-            raise Exception(f"Function {fc.name} returned no response.")
-        logging.log(
-            LOG_VVER, f"-> {function_call_result.parts[0].function_response.response}"
-        )
-        function_responses.append(function_call_result.parts[0])
-
-    if not function_responses:
-        raise Exception("No function responses received, exiting.")
+    function_responses = handle_function_calls(res.function_calls)
 
     messages.append(
         types.Content(
